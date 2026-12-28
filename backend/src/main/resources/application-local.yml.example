@@ -1,0 +1,16 @@
+# Copy this file to application-local.yml and fill in your local MySQL credentials.
+# NEVER commit application-local.yml to git or share it in a zip.
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/tn_police_canteen?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata&characterEncoding=UTF-8
+    username: root
+    password: YOUR_MYSQL_PASSWORD_HERE
+
+# Optional: switch payment mode to RAZORPAY_TEST when ready (Stage 4)
+# app:
+#   payment-mode: RAZORPAY_TEST
+#   razorpay:
+#     key-id: rzp_test_xxxxxxxx
+#     key-secret: your_test_secret
+#     webhook-secret: your_webhook_secret

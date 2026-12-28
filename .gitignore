@@ -1,0 +1,19 @@
+# Secrets / local config
+backend/src/main/resources/application-local.yml
+*.env
+
+# Build outputs & dependencies
+backend/target/
+frontend/node_modules/
+frontend/dist/
+
+# Runtime uploads
+backend/uploads/
+uploads/
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

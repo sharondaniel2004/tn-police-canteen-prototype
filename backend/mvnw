@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
+MVN_VERSION="3.9.9"
+MVN_URL="$(grep '^distributionUrl=' "$BASE_DIR/.mvn/wrapper/maven-wrapper.properties" | cut -d= -f2-)"
+CACHE_DIR="$HOME/.m2/wrapper/dists/apache-maven-$MVN_VERSION"
+MVN_BIN="$CACHE_DIR/apache-maven-$MVN_VERSION/bin/mvn"
+
+if [ ! -x "$MVN_BIN" ]; then
+  mkdir -p "$CACHE_DIR"
+  curl -fsSL "$MVN_URL" -o "$CACHE_DIR/mvn.zip"
+  unzip -q "$CACHE_DIR/mvn.zip" -d "$CACHE_DIR"
+  rm -f "$CACHE_DIR/mvn.zip"
+fi
+
+exec "$MVN_BIN" "$@"
