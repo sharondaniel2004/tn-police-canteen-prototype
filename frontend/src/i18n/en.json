@@ -131,5 +131,18 @@
   "cancelWithReason": "Cancel Order",
   "pickupScanTitle": "Pickup Verification",
   "pickupScanSub": "Scan the user's pickup QR, upload a QR image, or enter the Order # (with or without ORD-) and 6-digit code.",
-  "markCollected": "Mark Collected"
+  "markCollected": "Mark Collected",
+  "canteenControlTitle": "Canteen Status Control",
+  "canteenOpen": "Open",
+  "canteenLunch": "Lunch Break",
+  "canteenHoliday": "Holiday",
+  "canteenClosedShort": "Closed",
+  "canteenNotePlaceholder": "Optional notice (e.g. Pongal holiday)",
+  "canteenHoursLabel": "Canteen Hours",
+  "canteenLunchBanner": "Canteen is on Lunch Break (1:00 PM - 3:00 PM). New orders resume at 3:00 PM.",
+  "canteenHolidayBanner": "Canteen is closed today (Holiday). Ordering is paused.",
+  "orderSearchPlaceholder": "Search by Order #, User ID (POL1001), name, or product...",
+  "searchAllStatuses": "Search all statuses",
+  "collectBefore": "Collect before",
+  "lunchSkipNote": "2 working canteen hours (Lunch 1-3 PM excluded)"
 }

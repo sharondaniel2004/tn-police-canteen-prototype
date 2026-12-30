@@ -6,6 +6,22 @@ import { useI18n } from '../../i18n/I18nContext.jsx';
 
 const STEPS = ['RECEIVED', 'PACKING', 'READY', 'COLLECTED'];
 
+function formatIst(iso) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
 export default function OrderStatusPage() {
   const { orderId } = useParams();
   const { lang, t } = useI18n();
@@ -109,6 +125,12 @@ export default function OrderStatusPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {order.status === 'READY' && order.expiresAt && (
+          <div className="alert alert-success" style={{ fontWeight: 600 }}>
+            {t('collectBefore')}: <strong>{formatIst(order.expiresAt)}</strong> · {t('lunchSkipNote')}
           </div>
         )}
 

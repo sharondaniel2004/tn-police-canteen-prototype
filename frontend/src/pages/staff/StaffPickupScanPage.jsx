@@ -3,6 +3,29 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { apiFetch } from '../../api/client.js';
 import { useI18n } from '../../i18n/I18nContext.jsx';
 
+function pickCameraId(cameras) {
+  if (!cameras || cameras.length === 0) return null;
+  const back = cameras.find((c) => /back|rear|environment/i.test(c.label || ''));
+  return (back || cameras[0]).id;
+}
+
+function describeCameraError(err) {
+  const msg = String(err?.message || err || '');
+  if (/NotAllowedError|Permission/i.test(msg)) {
+    return 'Camera permission was blocked. Click the lock/camera icon in the Chrome address bar and allow Camera, then try again.';
+  }
+  if (/NotFoundError|no camera|Requested device not found/i.test(msg)) {
+    return 'No camera detected on this device. Use Upload QR Image or manual code entry.';
+  }
+  if (/NotReadableError|TrackStartError/i.test(msg)) {
+    return 'Camera is already being used by another app or tab. Close it and try again.';
+  }
+  if (typeof window !== 'undefined' && !window.isSecureContext && window.location.hostname !== 'localhost') {
+    return 'Phone cameras require HTTPS. Use Upload QR Image or manual code entry.';
+  }
+  return `Camera could not start (${msg || 'unknown error'}). Use Upload QR Image or manual code entry.`;
+}
+
 export default function StaffPickupScanPage() {
   const { t } = useI18n();
   const [orderNumber, setOrderNumber] = useState('');
@@ -11,6 +34,8 @@ export default function StaffPickupScanPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [cameras, setCameras] = useState([]);
+  const [selectedCamId, setSelectedCamId] = useState('');
   const scannerRef = useRef(null);
 
   const stopCamera = async () => {
@@ -41,21 +66,33 @@ export default function StaffPickupScanPage() {
     }
   };
 
-  const startCamera = async () => {
+  const startCamera = async (overrideCamId) => {
     setError('');
     try {
+      await stopCamera();
+      let cameraList = cameras;
+      if (cameraList.length === 0) {
+        cameraList = await Html5Qrcode.getCameras();
+        setCameras(cameraList || []);
+      }
+      const camId = overrideCamId || selectedCamId || pickCameraId(cameraList);
+      if (!camId) {
+        setError('No camera detected on this device. Use Upload QR Image or manual code entry.');
+        return;
+      }
+      setSelectedCamId(camId);
       const scanner = new Html5Qrcode('pickup-qr-reader');
       scannerRef.current = scanner;
       setScanning(true);
       await scanner.start(
-        { facingMode: 'environment' },
+        camId,
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (decodedText) => verifyPayload({ qrPayload: decodedText }),
         () => {}
       );
-    } catch {
+    } catch (err) {
       setScanning(false);
-      setError('Camera could not start (phones require HTTPS). Use manual code entry or QR image upload.');
+      setError(describeCameraError(err));
     }
   };
 
@@ -102,9 +139,30 @@ export default function StaffPickupScanPage() {
         </div>
         <div id="pickup-file-reader" style={{ display: 'none' }} />
 
+        {cameras.length > 1 && (
+          <div className="field" style={{ maxWidth: 360, margin: '0 auto 0.8rem' }}>
+            <label htmlFor="pickup-cam-select">Camera</label>
+            <select
+              id="pickup-cam-select"
+              value={selectedCamId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedCamId(id);
+                if (scanning) startCamera(id);
+              }}
+            >
+              {cameras.map((c, idx) => (
+                <option key={c.id} value={c.id}>
+                  {c.label || `Camera ${idx + 1}`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="btn-row" style={{ justifyContent: 'center', marginBottom: '1.25rem' }}>
           {!scanning ? (
-            <button type="button" className="btn btn-navy" onClick={startCamera}>{t('startCamera')}</button>
+            <button type="button" className="btn btn-navy" onClick={() => startCamera()}>{t('startCamera')}</button>
           ) : (
             <button type="button" className="btn btn-outline-dark" onClick={stopCamera}>{t('stopCamera')}</button>
           )}
@@ -123,26 +181,29 @@ export default function StaffPickupScanPage() {
           </label>
         </div>
 
-        <form onSubmit={(e) => {
-          e.preventDefault();
-          verifyPayload({ orderNumber, pickupCode });
-        }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            verifyPayload({ orderNumber, pickupCode });
+          }}
+        >
           <div className="row-2">
             <div className="field">
-              <label>Order Number</label>
+              <label htmlFor="orderNum">Order Number</label>
               <input
+                id="orderNum"
                 type="text"
-                placeholder="e.g. ORD-123456"
+                placeholder="ORD-123456789 or 123456789"
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value)}
                 required
               />
             </div>
             <div className="field">
-              <label>6-digit Pickup Code</label>
+              <label htmlFor="pickupCode">6-digit Pickup Code</label>
               <input
+                id="pickupCode"
                 type="text"
-                inputMode="numeric"
                 maxLength={6}
                 placeholder="123456"
                 value={pickupCode}
@@ -157,16 +218,18 @@ export default function StaffPickupScanPage() {
         </form>
 
         {verifiedOrder && (
-          <div className="order-card" style={{ marginTop: '1.25rem' }}>
+          <div className={`order-card${verifiedOrder.status === 'READY' ? ' ready-border' : ''}`} style={{ marginTop: '1.25rem' }}>
             <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-              <strong>{verifiedOrder.orderNumber}</strong>
+              <div>
+                <strong>{verifiedOrder.orderNumber}</strong>
+                <div style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
+                  {verifiedOrder.userName} ({verifiedOrder.userGovtId}) · Total ₹{Number(verifiedOrder.total).toFixed(2)}
+                </div>
+              </div>
               <span className={`status-badge ${verifiedOrder.status}`}>{verifiedOrder.status}</span>
             </div>
-            <div style={{ fontSize: '0.88rem', color: 'var(--muted)', marginBottom: '0.75rem' }}>
-              {verifiedOrder.userName} ({verifiedOrder.userGovtId}) · Total ₹{Number(verifiedOrder.total).toFixed(2)}
-            </div>
             {verifiedOrder.status === 'READY' && (
-              <button type="button" className="btn btn-ready btn-large" onClick={markCollected}>
+              <button type="button" className="btn btn-ready btn-large" style={{ marginTop: '0.6rem' }} onClick={markCollected}>
                 {t('markCollected')}
               </button>
             )}

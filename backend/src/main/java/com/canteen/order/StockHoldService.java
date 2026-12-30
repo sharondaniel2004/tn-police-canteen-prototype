@@ -103,6 +103,15 @@ public class StockHoldService {
 
         Cart cart = cartRepository.findByUserId(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "CART_EMPTY", "Your cart is empty."));
+        String canteenStatus = settingService.getString("canteen_status", "OPEN").toUpperCase();
+        if (!"OPEN".equals(canteenStatus)) {
+            String note = settingService.getString("canteen_note", "");
+            String label = "LUNCH_BREAK".equals(canteenStatus)
+                    ? "Canteen is on Lunch Break (1:00 PM - 3:00 PM). Ordering resumes at 3:00 PM."
+                    : "Canteen is closed for a Holiday." + (note.isEmpty() ? "" : " " + note);
+            throw new ApiException(HttpStatus.CONFLICT, "CANTEEN_CLOSED", label);
+        }
+
         List<CartItem> cartItems = cartItemRepository.findByCartIdOrderByIdAsc(cart.getId());
         if (cartItems.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CART_EMPTY", "Your cart is empty.");

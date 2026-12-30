@@ -7,6 +7,7 @@ export default function CartPage({ onCartUpdated }) {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
   const [cart, setCart] = useState(null);
+  const [canteenStatus, setCanteenStatus] = useState({ status: 'OPEN', acceptingOrders: true, note: '', hours: '' });
   const [error, setError] = useState('');
   const [holding, setHolding] = useState(false);
 
@@ -22,6 +23,9 @@ export default function CartPage({ onCartUpdated }) {
 
   useEffect(() => {
     loadCart();
+    apiFetch('/api/canteen/status')
+      .then(setCanteenStatus)
+      .catch(() => {});
   }, []);
 
   const updateQty = async (productId, qty) => {
@@ -70,11 +74,27 @@ export default function CartPage({ onCartUpdated }) {
   const subtotal = Number(cart.subtotal || 0);
   const remaining = Number(cart.remainingLimit || 0);
   const pct = limit > 0 ? Math.min(100, Math.round(((spent + subtotal) / limit) * 100)) : 0;
+  const isClosed = canteenStatus && canteenStatus.acceptingOrders === false;
 
   return (
     <main className="main-container">
       <h1 className="form-title">{t('cartTitle')}</h1>
       <p className="form-sub">{t('cartSub')}</p>
+
+      {isClosed ? (
+        <div className="alert alert-error" style={{ fontWeight: 600 }}>
+          {canteenStatus.status === 'LUNCH_BREAK'
+            ? t('canteenLunchBanner')
+            : t('canteenHolidayBanner')}
+          {canteenStatus.note ? ` — ${canteenStatus.note}` : ''}
+        </div>
+      ) : (
+        canteenStatus.hours && (
+          <div className="preview-banner" style={{ fontWeight: 500 }}>
+            {t('canteenHoursLabel')}: {canteenStatus.hours}
+          </div>
+        )
+      )}
 
       {error && <div className="alert alert-error">{error}</div>}
 
@@ -147,10 +167,10 @@ export default function CartPage({ onCartUpdated }) {
               type="button"
               className="btn btn-navy"
               style={{ width: '100%', marginTop: '0.75rem' }}
-              disabled={!cart.withinLimit || !cart.stockOk || holding}
+              disabled={isClosed || !cart.withinLimit || !cart.stockOk || holding}
               onClick={handleCheckoutHold}
             >
-              {holding ? '...' : t('proceedCardScan')}
+              {isClosed ? t('canteenClosedShort') : (holding ? '...' : t('proceedCardScan'))}
             </button>
           </div>
         </>

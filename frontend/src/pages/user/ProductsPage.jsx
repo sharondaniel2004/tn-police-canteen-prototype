@@ -3,10 +3,17 @@ import { motion } from 'motion/react';
 import { apiFetch } from '../../api/client.js';
 import { useI18n } from '../../i18n/I18nContext.jsx';
 
+const FALLBACK_IMG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#F4F1EA"/><rect x="130" y="95" width="140" height="110" rx="14" fill="#DFD5BC" stroke="#B59F6B" stroke-width="4"/><text x="200" y="158" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#0E1726">CANTEEN ITEM</text></svg>'
+  );
+
 export default function ProductsPage({ previewMode = false, onCartUpdated }) {
   const { lang, t } = useI18n();
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [canteenStatus, setCanteenStatus] = useState({ status: 'OPEN', acceptingOrders: true, note: '', hours: '' });
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -19,6 +26,10 @@ export default function ProductsPage({ previewMode = false, onCartUpdated }) {
     apiFetch(catPath)
       .then((data) => setCategories(previewMode ? data.filter((c) => c.active) : data))
       .catch((err) => setError(err.message));
+
+    apiFetch('/api/canteen/status')
+      .then(setCanteenStatus)
+      .catch(() => {});
   }, [previewMode]);
 
   useEffect(() => {
@@ -74,10 +85,26 @@ export default function ProductsPage({ previewMode = false, onCartUpdated }) {
   };
 
   const inStockCount = products.filter((p) => p.stockQty > 0).length;
+  const isClosed = canteenStatus && canteenStatus.acceptingOrders === false;
 
   return (
     <main className="main-container wide">
       {previewMode && <div className="preview-banner">{t('previewBanner')}</div>}
+
+      {isClosed ? (
+        <div className="alert alert-error" style={{ fontWeight: 600 }}>
+          {canteenStatus.status === 'LUNCH_BREAK'
+            ? t('canteenLunchBanner')
+            : t('canteenHolidayBanner')}
+          {canteenStatus.note ? ` — ${canteenStatus.note}` : ''}
+        </div>
+      ) : (
+        canteenStatus.hours && (
+          <div className="preview-banner" style={{ fontWeight: 500 }}>
+            {t('canteenHoursLabel')}: {canteenStatus.hours}
+          </div>
+        )
+      )}
 
       <section className="page-hero-strip">
         <div>
@@ -150,14 +177,16 @@ export default function ProductsPage({ previewMode = false, onCartUpdated }) {
               transition={{ duration: 0.22, delay: Math.min(idx * 0.02, 0.24) }}
             >
               <div className="product-img-wrap">
-                {p.imageUrl && (
-                  <img
-                    src={p.imageUrl}
-                    alt={lang === 'ta' ? p.nameTa : p.nameEn}
-                    className="product-img"
-                    loading="lazy"
-                  />
-                )}
+                <img
+                  src={p.imageUrl || FALLBACK_IMG}
+                  alt={lang === 'ta' ? p.nameTa : p.nameEn}
+                  className="product-img"
+                  onError={(e) => {
+                    if (e.currentTarget.src !== FALLBACK_IMG) {
+                      e.currentTarget.src = FALLBACK_IMG;
+                    }
+                  }}
+                />
                 <span className={`stock-pill-float ${p.stockQty > 0 ? 'in' : 'out'}`}>
                   {p.stockQty > 0 ? t('inStock', { qty: p.stockQty }) : t('outOfStock')}
                 </span>
@@ -171,10 +200,10 @@ export default function ProductsPage({ previewMode = false, onCartUpdated }) {
                     <button
                       type="button"
                       className="btn btn-navy btn-add-compact"
-                      disabled={p.stockQty <= 0 || addingId === p.id}
+                      disabled={isClosed || p.stockQty <= 0 || addingId === p.id}
                       onClick={() => handleAdd(p.id)}
                     >
-                      {addingId === p.id ? '...' : `+ ${t('addToCart')}`}
+                      {addingId === p.id ? '...' : isClosed ? t('canteenClosedShort') : `+ ${t('addToCart')}`}
                     </button>
                   )}
                 </div>

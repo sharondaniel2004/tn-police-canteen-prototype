@@ -59,7 +59,7 @@ public class SecurityConfig {
                 .ignoringRequestMatchers("/api/payments/webhook/**")
             )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/health", "/api/auth/**", "/api/images/**", "/api/demo/**", "/api/payments/webhook/**").permitAll()
+                .requestMatchers("/api/health", "/api/canteen/status", "/api/auth/**", "/api/images/**", "/api/demo/**", "/api/payments/webhook/**").permitAll()
                 .requestMatchers("/api/staff/**").hasRole("STAFF")
                 .requestMatchers("/api/user/**").hasRole("USER")
                 .anyRequest().authenticated()

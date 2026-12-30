@@ -8,6 +8,8 @@ import com.canteen.cart.CartService;
 import com.canteen.catalog.ProductRepository;
 import com.canteen.common.ApiException;
 import com.canteen.common.AppSettingService;
+import com.canteen.common.CanteenStatusService;
+import org.springframework.scheduling.annotation.Scheduled;
 import com.canteen.common.HashUtil;
 import com.canteen.payment.MockPaymentGateway;
 import com.canteen.payment.Payment;
@@ -49,7 +51,8 @@ public class OrderManagementService {
             OrderStatus.PACKING,
             OrderStatus.READY,
             OrderStatus.COLLECTED,
-            OrderStatus.CANCELLED
+            OrderStatus.CANCELLED,
+            OrderStatus.EXPIRED
     );
 
     private final OrderRepository orderRepository;
@@ -63,6 +66,7 @@ public class OrderManagementService {
     private final UserRepository userRepository;
     private final CartService cartService;
     private final AppSettingService settingService;
+    private final CanteenStatusService canteenStatusService;
     private final MockPaymentGateway mockGateway;
     private final RazorpayTestPaymentGateway razorpayGateway;
     private final String activePaymentMode;
@@ -94,6 +98,7 @@ public class OrderManagementService {
         this.userRepository = userRepository;
         this.cartService = cartService;
         this.settingService = settingService;
+        this.canteenStatusService = new CanteenStatusService(settingService);
         this.mockGateway = mockGateway;
         this.razorpayGateway = razorpayGateway;
         this.activePaymentMode = activePaymentMode;
@@ -416,12 +421,51 @@ public class OrderManagementService {
                     "Cannot move order from " + current + " to " + target + ".");
         }
         order.setStatus(target);
+        Instant now = Instant.now();
+        if (target == OrderStatus.READY) {
+            int pickupHours = Math.max(1, settingService.getInt("collection_expiry_hours", 2));
+            order.setExpiresAt(canteenStatusService.calculateReadyDeadline(now, pickupHours));
+        }
         if (target == OrderStatus.COLLECTED || target == OrderStatus.CANCELLED || target == OrderStatus.EXPIRED) {
             order.setPickupCodeDisplay(null);
         }
-        order.setUpdatedAt(Instant.now());
+        order.setUpdatedAt(now);
         orderRepository.save(order);
         recordEvent(order.getId(), current.name(), target.name(), note, actorId);
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    @Transactional
+    public void expireUncollectedReadyOrders() {
+        List<Order> overdue = orderRepository.findByStatusAndExpiresAtBefore(OrderStatus.READY, Instant.now());
+        for (Order order : overdue) {
+            // Restore unremoved item stock
+            for (OrderItem item : orderItemRepository.findByOrderId(order.getId())) {
+                int qtyToRestore = item.getQty() - item.getRemovedQty();
+                if (qtyToRestore > 0) {
+                    productRepository.findByIdForUpdate(item.getProductId()).ifPresent(p -> {
+                        p.setStockQty(p.getStockQty() + qtyToRestore);
+                        productRepository.save(p);
+                    });
+                }
+            }
+            // Refund remaining amount
+            BigDecimal remainingRefund = order.getTotal().subtract(order.getRefundedAmount());
+            if (remainingRefund.compareTo(BigDecimal.ZERO) > 0) {
+                order.setRefundedAmount(order.getTotal());
+                paymentRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId()).ifPresent(p -> {
+                    String refundId = gateway().refund(p.getGatewayPaymentId(), remainingRefund,
+                            "Uncollected after 2-hour pickup window");
+                    p.setRefundId(refundId);
+                    p.setStatus("REFUNDED");
+                    p.setUpdatedAt(Instant.now());
+                    paymentRepository.save(p);
+                });
+            }
+            String reason = "Expired: not collected within 2 working hours after Ready. Stock restored & refund issued.";
+            order.setCancelReason(reason);
+            transition(order, OrderStatus.EXPIRED, reason, order.getUserId());
+        }
     }
 
     private void recordEvent(Long orderId, String oldStatus, String newStatus, String note, Long actorId) {

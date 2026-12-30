@@ -3,12 +3,33 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '../../api/client.js';
 import { useI18n } from '../../i18n/I18nContext.jsx';
 
-const TABS = ['RECEIVED', 'PACKING', 'READY', 'COLLECTED', 'CANCELLED'];
+const TABS = ['RECEIVED', 'PACKING', 'READY', 'COLLECTED', 'CANCELLED', 'EXPIRED'];
+
+function formatIst(iso) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
 
 export default function StaffOrderBoardPage() {
   const { lang, t } = useI18n();
   const [orders, setOrders] = useState([]);
   const [activeTab, setActiveTab] = useState('RECEIVED');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchAllStatuses, setSearchAllStatuses] = useState(false);
+  const [canteenStatus, setCanteenStatus] = useState({ status: 'OPEN', note: '', hours: '' });
+  const [statusNote, setStatusNote] = useState('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -21,11 +42,43 @@ export default function StaffOrderBoardPage() {
     }
   };
 
+  const loadCanteenStatus = async () => {
+    try {
+      const data = await apiFetch('/api/canteen/status');
+      setCanteenStatus(data);
+      if (data.note) setStatusNote(data.note);
+    } catch {
+      // ignore transient errors
+    }
+  };
+
   useEffect(() => {
     loadOrders();
+    loadCanteenStatus();
     const timer = setInterval(loadOrders, 5000);
     return () => clearInterval(timer);
   }, []);
+
+  const changeCanteenStatus = async (target) => {
+    setError('');
+    setNotice('');
+    setUpdatingStatus(true);
+    try {
+      const updated = await apiFetch('/api/staff/canteen/status', {
+        method: 'POST',
+        body: JSON.stringify({
+          status: target,
+          note: target === 'OPEN' ? '' : statusNote.trim()
+        })
+      });
+      setCanteenStatus(updated);
+      setNotice(`Canteen status set to ${updated.status.replace('_', ' ')}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   const moveOrder = async (orderId, targetStatus, note = '') => {
     setError('');
@@ -68,7 +121,23 @@ export default function StaffOrderBoardPage() {
     }
   };
 
-  const filtered = orders.filter((o) => o.status === activeTab);
+  const normalizedQ = searchQuery.trim().toLowerCase();
+  const filtered = orders.filter((o) => {
+    if (!searchAllStatuses && o.status !== activeTab) return false;
+    if (!normalizedQ) return true;
+    const hay = [
+      o.orderNumber,
+      o.orderNumber?.replace(/^ORD-/i, ''),
+      o.userGovtId,
+      o.userName,
+      o.status,
+      ...(o.items || []).flatMap((i) => [i.nameEn, i.nameTa])
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(normalizedQ);
+  });
 
   return (
     <main className="main-container wide">
@@ -83,7 +152,61 @@ export default function StaffOrderBoardPage() {
         </Link>
       </section>
 
-      <div className="kpi-lane-grid">
+      {/* Staff Canteen Availability Control (Open / Lunch Break / Holiday) */}
+      <section className="filter-panel" style={{ marginBottom: '1rem' }}>
+        <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: '0.6rem' }}>
+          <div>
+            <strong style={{ fontSize: '0.96rem' }}>{t('canteenControlTitle')}</strong>
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+              {canteenStatus.hours || '9:00 AM - 1:00 PM | Lunch 1:00 PM - 3:00 PM | 3:00 PM - 6:00 PM'}
+            </div>
+          </div>
+          <span className={`status-badge ${canteenStatus.status === 'OPEN' ? 'READY' : 'CANCELLED'}`}>
+            {canteenStatus.status === 'OPEN'
+              ? t('canteenOpen')
+              : canteenStatus.status === 'LUNCH_BREAK'
+              ? t('canteenLunch')
+              : t('canteenHoliday')}
+          </span>
+        </div>
+
+        <div className="toolbar" style={{ marginBottom: 0 }}>
+          <input
+            type="text"
+            className="search-input"
+            placeholder={t('canteenNotePlaceholder')}
+            value={statusNote}
+            onChange={(e) => setStatusNote(e.target.value)}
+            style={{ maxWidth: 320 }}
+          />
+          <button
+            type="button"
+            className={`btn ${canteenStatus.status === 'OPEN' ? 'btn-ready' : 'btn-outline-dark'}`}
+            disabled={updatingStatus}
+            onClick={() => changeCanteenStatus('OPEN')}
+          >
+            {t('canteenOpen')}
+          </button>
+          <button
+            type="button"
+            className={`btn ${canteenStatus.status === 'LUNCH_BREAK' ? 'btn-primary' : 'btn-outline-dark'}`}
+            disabled={updatingStatus}
+            onClick={() => changeCanteenStatus('LUNCH_BREAK')}
+          >
+            {t('canteenLunch')}
+          </button>
+          <button
+            type="button"
+            className={`btn ${canteenStatus.status === 'HOLIDAY' ? 'btn-danger' : 'btn-outline-dark'}`}
+            disabled={updatingStatus}
+            onClick={() => changeCanteenStatus('HOLIDAY')}
+          >
+            {t('canteenHoliday')}
+          </button>
+        </div>
+      </section>
+
+      <div className="kpi-lane-grid" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
         {TABS.map((tab) => {
           const count = orders.filter((o) => o.status === tab).length;
           const isReady = tab === 'READY';
@@ -91,8 +214,11 @@ export default function StaffOrderBoardPage() {
             <button
               key={tab}
               type="button"
-              className={`kpi-lane-card${activeTab === tab ? ' active' : ''}${isReady ? ' ready-lane' : ''}`}
-              onClick={() => setActiveTab(tab)}
+              className={`kpi-lane-card${!searchAllStatuses && activeTab === tab ? ' active' : ''}${isReady ? ' ready-lane' : ''}`}
+              onClick={() => {
+                setSearchAllStatuses(false);
+                setActiveTab(tab);
+              }}
             >
               <span className="kpi-lane-count">{count}</span>
               <span className="kpi-lane-label">{tab}</span>
@@ -101,11 +227,34 @@ export default function StaffOrderBoardPage() {
         })}
       </div>
 
+      {/* Order Board Search Bar */}
+      <section className="filter-panel" style={{ marginBottom: '1.1rem' }}>
+        <div className="toolbar" style={{ marginBottom: 0 }}>
+          <input
+            type="search"
+            className="search-input"
+            placeholder={t('orderSearchPlaceholder')}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={searchAllStatuses}
+              onChange={(e) => setSearchAllStatuses(e.target.checked)}
+            />
+            {t('searchAllStatuses')}
+          </label>
+        </div>
+      </section>
+
       {notice && <div className="alert alert-success">{notice}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
       {filtered.length === 0 ? (
-        <div className="empty-state">No orders in {activeTab}.</div>
+        <div className="empty-state">
+          {searchQuery ? `No orders match "${searchQuery}".` : `No orders in ${activeTab}.`}
+        </div>
       ) : (
         <div className="staff-orders-grid">
           {filtered.map((o) => (
@@ -117,6 +266,16 @@ export default function StaffOrderBoardPage() {
                     {o.userName} ({o.userGovtId}) · ₹{Number(o.total).toFixed(2)}
                     {Number(o.refundedAmount) > 0 && ` · Refunded ₹${Number(o.refundedAmount).toFixed(2)}`}
                   </div>
+                  {o.status === 'READY' && o.expiresAt && (
+                    <div style={{ fontSize: '0.82rem', color: '#1A5E3B', fontWeight: 700, marginTop: '0.2rem' }}>
+                      {t('collectBefore')}: {formatIst(o.expiresAt)}
+                    </div>
+                  )}
+                  {o.cancelReason && (o.status === 'CANCELLED' || o.status === 'EXPIRED') && (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--danger)', marginTop: '0.2rem' }}>
+                      {o.cancelReason}
+                    </div>
+                  )}
                 </div>
                 <span className={`status-badge ${o.status}`}>{o.status}</span>
               </div>

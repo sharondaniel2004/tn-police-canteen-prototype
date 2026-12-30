@@ -1,6 +1,8 @@
 package com.canteen.catalog;
 
 import com.canteen.common.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -14,11 +16,15 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class ImageStorageService {
+
+    private static final Logger log = LoggerFactory.getLogger(ImageStorageService.class);
 
     private static final Set<String> ALLOWED_MIME = Set.of(
             MediaType.IMAGE_JPEG_VALUE,
@@ -27,14 +33,38 @@ public class ImageStorageService {
     );
 
     private final Path productsDir;
+    private final List<Path> lookupDirs;
     private final long maxImageBytes;
 
     public ImageStorageService(
             @Value("${app.upload-dir:./uploads}") String uploadDir,
             @Value("${app.max-image-bytes:2097152}") long maxImageBytes
     ) {
-        this.productsDir = Paths.get(uploadDir).toAbsolutePath().normalize().resolve("products");
+        Path cwd = Paths.get("").toAbsolutePath().normalize();
+        Path configured = Paths.get(uploadDir);
+        Path base;
+        if (configured.isAbsolute()) {
+            base = configured.normalize();
+        } else if (Files.isDirectory(cwd.resolve("backend"))) {
+            // Started from project root (e.g. IntelliJ): always store inside backend/uploads
+            base = cwd.resolve("backend").resolve(uploadDir).normalize();
+        } else {
+            // Started from backend/ (e.g. mvnw.cmd or start.bat)
+            base = cwd.resolve(uploadDir).normalize();
+        }
+        this.productsDir = base.resolve("products");
         this.maxImageBytes = maxImageBytes;
+
+        // Also check alternate launch directories so previously uploaded images always load
+        List<Path> dirs = new ArrayList<>();
+        dirs.add(this.productsDir);
+        dirs.add(cwd.resolve("uploads").resolve("products").normalize());
+        dirs.add(cwd.resolve("backend").resolve("uploads").resolve("products").normalize());
+        if (cwd.getParent() != null) {
+            dirs.add(cwd.getParent().resolve("uploads").resolve("products").normalize());
+        }
+        this.lookupDirs = dirs.stream().distinct().toList();
+        log.info("Product image upload directory: {}", this.productsDir);
     }
 
     public String storeProductImage(MultipartFile file) {
@@ -86,15 +116,17 @@ public class ImageStorageService {
         if (filename == null || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILENAME", "Invalid image filename.");
         }
-        Path target = productsDir.resolve(filename).normalize();
-        if (!target.startsWith(productsDir) || !Files.exists(target)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found.");
+        for (Path dir : lookupDirs) {
+            Path target = dir.resolve(filename).normalize();
+            if (target.startsWith(dir) && Files.exists(target)) {
+                try {
+                    return new UrlResource(target.toUri());
+                } catch (MalformedURLException e) {
+                    // try next dir
+                }
+            }
         }
-        try {
-            return new UrlResource(target.toUri());
-        } catch (MalformedURLException e) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found.");
-        }
+        throw new ApiException(HttpStatus.NOT_FOUND, "IMAGE_NOT_FOUND", "Image not found.");
     }
 
     public MediaType detectMediaType(String filename) {

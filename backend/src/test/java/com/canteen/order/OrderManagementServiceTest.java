@@ -143,4 +143,15 @@ class OrderManagementServiceTest {
         var result = service.verifyPickupByStaff(null, "392227367", "572505");
         assertEquals("ORD-392227367", result.orderNumber());
     }
+
+    @Test
+    void readyDeadlineSkipsLunchBreak() {
+        var cs = new com.canteen.common.CanteenStatusService(settingService);
+        // 12:30 PM IST -> 30 min before 1 PM lunch, skips 1-3 PM, remaining 90 min -> 4:30 PM IST
+        var start = java.time.ZonedDateTime.of(2026, 12, 30, 12, 30, 0, 0,
+                java.time.ZoneId.of("Asia/Kolkata")).toInstant();
+        var expected = java.time.ZonedDateTime.of(2026, 12, 30, 16, 30, 0, 0,
+                java.time.ZoneId.of("Asia/Kolkata")).toInstant();
+        assertEquals(expected, cs.calculateReadyDeadline(start, 2));
+    }
 }

@@ -16,6 +16,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findTopByUserIdAndStatusOrderByCreatedAtDesc(Long userId, OrderStatus status);
     List<Order> findByUserIdAndStatusNotOrderByCreatedAtDesc(Long userId, OrderStatus excluded);
     List<Order> findByStatusInOrderByCreatedAtAsc(List<OrderStatus> statuses);
+    List<Order> findByStatusAndExpiresAtBefore(OrderStatus status, Instant cutoff);
 
     @Query("""
             SELECT COALESCE(SUM(o.total - o.refundedAmount), 0)
