@@ -36,10 +36,19 @@ public final class CatalogDtos {
             BigDecimal price,
             String imageUrl,
             int stockQty,
+            String unitType,
+            int minQty,
+            int stepQty,
+            int maxQty,
+            int baseUnitQty,
+            boolean lowStock,
             boolean available,
             Instant updatedAt
     ) {
         public static ProductResponse from(Product p) {
+            ProductUnitType unit = p.getUnitTypeEnum();
+            boolean isLow = p.getStockQty() > 0
+                    && p.getStockQty() <= ProductUnitType.lowStockThreshold(unit);
             return new ProductResponse(
                     p.getId(),
                     p.getCategory().getId(),
@@ -50,6 +59,12 @@ public final class CatalogDtos {
                     p.getPrice(),
                     p.getImageUrl(),
                     p.getStockQty(),
+                    unit.name(),
+                    p.getMinQty(),
+                    p.getStepQty(),
+                    p.getMaxQty(),
+                    p.getBaseUnitQty(),
+                    isLow,
                     p.isAvailable(),
                     p.getUpdatedAt()
             );
@@ -71,8 +86,24 @@ public final class CatalogDtos {
             @NotNull(message = "Stock quantity is required.")
             @Min(value = 0, message = "Stock quantity cannot be negative.")
             Integer stockQty,
+            String unitType,
+            Integer minQty,
+            Integer stepQty,
+            Integer maxQty,
+            Integer baseUnitQty,
             boolean available
-    ) {}
+    ) {
+        public UpsertProductRequest(
+                Long categoryId,
+                String nameEn,
+                String nameTa,
+                BigDecimal price,
+                Integer stockQty,
+                boolean available
+        ) {
+            this(categoryId, nameEn, nameTa, price, stockQty, "UNIT", null, null, null, null, available);
+        }
+    }
 
     public record AvailabilityRequest(boolean available) {}
 }

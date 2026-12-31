@@ -40,6 +40,21 @@ public class Product {
     @Column(name = "stock_qty", nullable = false)
     private int stockQty = 0;
 
+    @Column(name = "unit_type", nullable = false, length = 10)
+    private String unitType = "UNIT";
+
+    @Column(name = "min_qty", nullable = false)
+    private int minQty = 1;
+
+    @Column(name = "step_qty", nullable = false)
+    private int stepQty = 1;
+
+    @Column(name = "max_qty", nullable = false)
+    private int maxQty = 100;
+
+    @Column(name = "base_unit_qty", nullable = false)
+    private int baseUnitQty = 1;
+
     @Column(nullable = false)
     private boolean available = true;
 
@@ -62,6 +77,17 @@ public class Product {
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
     public int getStockQty() { return stockQty; }
     public void setStockQty(int stockQty) { this.stockQty = stockQty; }
+    public String getUnitType() { return unitType; }
+    public void setUnitType(String unitType) { this.unitType = unitType; }
+    public ProductUnitType getUnitTypeEnum() { return ProductUnitType.parseOrDefault(unitType); }
+    public int getMinQty() { return minQty; }
+    public void setMinQty(int minQty) { this.minQty = minQty; }
+    public int getStepQty() { return stepQty; }
+    public void setStepQty(int stepQty) { this.stepQty = stepQty; }
+    public int getMaxQty() { return maxQty; }
+    public void setMaxQty(int maxQty) { this.maxQty = maxQty; }
+    public int getBaseUnitQty() { return baseUnitQty; }
+    public void setBaseUnitQty(int baseUnitQty) { this.baseUnitQty = baseUnitQty; }
     public boolean isAvailable() { return available; }
     public void setAvailable(boolean available) { this.available = available; }
     public Long getUpdatedBy() { return updatedBy; }

@@ -6,10 +6,10 @@ import com.canteen.card.CardApproval;
 import com.canteen.card.CardApprovalRepository;
 import com.canteen.cart.CartService;
 import com.canteen.catalog.ProductRepository;
+import com.canteen.catalog.ProductUnitType;
 import com.canteen.common.ApiException;
 import com.canteen.common.AppSettingService;
 import com.canteen.common.CanteenStatusService;
-import org.springframework.scheduling.annotation.Scheduled;
 import com.canteen.common.HashUtil;
 import com.canteen.payment.MockPaymentGateway;
 import com.canteen.payment.Payment;
@@ -20,6 +20,7 @@ import com.canteen.payment.PaymentWebhookEventRepository;
 import com.canteen.payment.RazorpayTestPaymentGateway;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -106,7 +108,8 @@ public class OrderManagementService {
 
     public record OrderItemDetail(
             Long id, Long productId, String nameEn, String nameTa,
-            int qty, int removedQty, BigDecimal unitPrice, BigDecimal refundedAmount
+            int qty, int removedQty, String unitType, int baseUnitQty,
+            BigDecimal unitPrice, BigDecimal refundedAmount
     ) {}
     public record OrderEventDetail(String oldStatus, String newStatus, String note, Instant changedAt) {}
     public record OrderDetailView(
@@ -214,10 +217,13 @@ public class OrderManagementService {
             stockHoldRepository.save(hold);
         }
 
-        // Generate 6-digit numeric pickup code (hash for verification, display code kept for owner until collected)
+        // Generate 6-digit manual fallback code AND unguessable random QR token (both stored hashed)
         String rawPickupCode = String.format("%06d", RANDOM.nextInt(1_000_000));
+        String rawQrToken = UUID.randomUUID().toString().replace("-", "");
         order.setPickupCodeHash(HashUtil.sha256Hex(rawPickupCode));
         order.setPickupCodeDisplay(rawPickupCode);
+        order.setPickupTokenHash(HashUtil.sha256Hex(rawQrToken));
+        order.setPickupTokenDisplay(rawQrToken);
 
         int expiryDays = settingService.getInt("collection_expiry_days", 1);
         order.setExpiresAt(Instant.now().plus(Duration.ofDays(Math.max(1, expiryDays))));
@@ -225,7 +231,7 @@ public class OrderManagementService {
         transition(order, OrderStatus.RECEIVED, "Payment verified (" + gw.mode() + ")", userId);
         cartService.clearCart(userId);
 
-        String qrPayload = "CANTEEN-PICKUP:" + order.getId() + ":" + rawPickupCode;
+        String qrPayload = "CANTEEN-PICKUP:" + order.getId() + ":" + rawQrToken;
         return new PayResult(toDetail(order, true), rawPickupCode, qrPayload);
     }
 
@@ -265,6 +271,11 @@ public class OrderManagementService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PICKUP_QR_UNAVAILABLE",
                     "Pickup QR is only available before the order is collected or cancelled.");
         }
+        if (order.getPickupTokenDisplay() != null && order.getPickupTokenHash() != null) {
+            return new PickupQrInfo(order.getOrderNumber(),
+                    "CANTEEN-PICKUP:" + order.getId() + ":" + order.getPickupTokenDisplay());
+        }
+        // Backward compatibility for v1.0.1 orders created before pickup_token_display existed
         String effectiveCode = (rawCode != null && !rawCode.isBlank())
                 ? rawCode.trim()
                 : (order.getPickupCodeDisplay() != null ? order.getPickupCodeDisplay().trim() : "");
@@ -277,8 +288,11 @@ public class OrderManagementService {
 
     @Transactional
     public OrderDetailView cancelByUser(Long userId, Long orderId) {
-        Order order = orderRepository.findByIdAndUserId(orderId, userId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found."));
+        if (!order.getUserId().equals(userId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found.");
+        }
         if (order.getStatus() != OrderStatus.RECEIVED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_CANCEL",
                     "Orders can only be cancelled before packing starts.");
@@ -294,10 +308,14 @@ public class OrderManagementService {
 
     @Transactional
     public OrderDetailView updateStatusByStaff(Long staffId, Long orderId, OrderStatus targetStatus, String note) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found."));
         if (targetStatus == OrderStatus.CANCELLED) {
             return cancelAndRefundInternal(order, note == null || note.isBlank() ? "Cancelled by staff" : note.trim(), staffId);
+        }
+        if (targetStatus == OrderStatus.COLLECTED && order.getStatus() == OrderStatus.COLLECTED) {
+            throw new ApiException(HttpStatus.CONFLICT, "ALREADY_COLLECTED",
+                    "This order has already been collected.");
         }
         transition(order, targetStatus, note == null || note.isBlank() ? "Updated by staff" : note.trim(), staffId);
         return toDetail(order);
@@ -305,7 +323,7 @@ public class OrderManagementService {
 
     @Transactional
     public OrderDetailView removeMissingItem(Long staffId, Long orderId, Long itemId, int removeQty) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found."));
         if (order.getStatus() != OrderStatus.RECEIVED && order.getStatus() != OrderStatus.PACKING) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_MODIFY",
@@ -323,7 +341,8 @@ public class OrderManagementService {
                     "Remove quantity must be between 1 and " + remainingQty + ".");
         }
 
-        BigDecimal refundAmount = item.getUnitPrice().multiply(BigDecimal.valueOf(removeQty));
+        BigDecimal refundAmount = ProductUnitType.calculateLineTotal(
+                item.getUnitPrice(), removeQty, item.getBaseUnitQty());
         item.setRemovedQty(item.getRemovedQty() + removeQty);
         item.setRefundedAmount(item.getRefundedAmount().add(refundAmount));
         orderItemRepository.save(item);
@@ -340,42 +359,97 @@ public class OrderManagementService {
             paymentRepository.save(p);
         });
 
+        String formattedRemoved = ProductUnitType.formatQty(
+                ProductUnitType.parseOrDefault(item.getUnitType()), removeQty);
         recordEvent(order.getId(), order.getStatus().name(), order.getStatus().name(),
-                "Removed " + removeQty + " x " + item.getProductNameEn() + " (refund ₹" + refundAmount + ")", staffId);
+                "Removed " + formattedRemoved + " x " + item.getProductNameEn() + " (refund ₹" + refundAmount + ")", staffId);
         return toDetail(order);
     }
 
     @Transactional(readOnly = true)
     public OrderDetailView verifyPickupByStaff(String qrPayload, String orderNumber, String pickupCode) {
         Order order;
-        String code;
-        if (qrPayload != null && qrPayload.startsWith("CANTEEN-PICKUP:")) {
-            String[] parts = qrPayload.trim().split(":");
-            if (parts.length != 3) {
+        boolean verifiedByToken = false;
+
+        if (qrPayload != null && !qrPayload.isBlank()) {
+            String trimmed = qrPayload.trim();
+            if (!trimmed.startsWith("CANTEEN-PICKUP:")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "QR_INVALID",
+                        "Invalid pickup QR code. Please scan a TN Police Canteen pickup QR.");
+            }
+            String[] parts = trimmed.split(":");
+            if (parts.length != 3 || parts[1].isBlank() || parts[2].isBlank()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "QR_INVALID", "Invalid pickup QR format.");
             }
-            Long id = Long.parseLong(parts[1]);
-            code = parts[2];
+            Long id;
+            try {
+                id = Long.parseLong(parts[1].trim());
+            } catch (NumberFormatException ex) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "QR_INVALID", "Invalid order ID in pickup QR.");
+            }
+            String scannedSecret = parts[2].trim();
             order = orderRepository.findById(id)
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found."));
+
+            // Reject terminal orders before checking cleared hashes so staff get a clear reason
+            assertOrderEligibleForPickup(order);
+
+            String scannedHash = HashUtil.sha256Hex(scannedSecret);
+            if (order.getPickupTokenHash() != null) {
+                verifiedByToken = order.getPickupTokenHash().equals(scannedHash);
+            } else if (order.getPickupCodeHash() != null) {
+                // Backward compatibility for v1.0.1 orders created before pickup_token_hash
+                verifiedByToken = order.getPickupCodeHash().equals(scannedHash);
+            }
+            if (!verifiedByToken) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "PICKUP_QR_INVALID",
+                        "This pickup QR does not match the order or has already been invalidated.");
+            }
         } else {
             if (orderNumber == null || orderNumber.isBlank() || pickupCode == null || pickupCode.isBlank()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "PICKUP_INPUT_REQUIRED",
                         "Scan a pickup QR or enter Order # and 6-digit pickup code.");
             }
-            code = pickupCode.trim();
+            String code = pickupCode.trim();
             String rawNum = orderNumber.trim();
             var found = orderRepository.findByOrderNumberIgnoreCase(rawNum);
             if (found.isEmpty() && !rawNum.toUpperCase().startsWith("ORD-")) {
                 found = orderRepository.findByOrderNumberIgnoreCase("ORD-" + rawNum);
             }
             order = found.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found."));
+
+            assertOrderEligibleForPickup(order);
+
+            if (order.getPickupCodeHash() == null || !order.getPickupCodeHash().equals(HashUtil.sha256Hex(code))) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "PICKUP_CODE_INVALID", "Pickup code does not match this order.");
+            }
         }
 
-        if (order.getPickupCodeHash() == null || !order.getPickupCodeHash().equals(HashUtil.sha256Hex(code))) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "PICKUP_CODE_INVALID", "Pickup code does not match this order.");
-        }
         return toDetail(order);
+    }
+
+    private void assertOrderEligibleForPickup(Order order) {
+        if (order.getStatus() == OrderStatus.COLLECTED) {
+            throw new ApiException(HttpStatus.CONFLICT, "ALREADY_COLLECTED",
+                    "Order " + order.getOrderNumber() + " was already collected.");
+        }
+        if (order.getStatus() == OrderStatus.EXPIRED) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_EXPIRED",
+                    "Order " + order.getOrderNumber() + " has expired and was refunded.");
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_CANCELLED",
+                    "Order " + order.getOrderNumber() + " was cancelled.");
+        }
+        if (order.getStatus() != OrderStatus.READY) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_NOT_READY",
+                    "Order " + order.getOrderNumber() + " is currently " + order.getStatus()
+                            + ". Only READY orders can be collected.");
+        }
+        if (order.getExpiresAt() != null && order.getExpiresAt().isBefore(Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_EXPIRED",
+                    "Order " + order.getOrderNumber() + " passed its 2-hour pickup window and cannot be collected.");
+        }
     }
 
     private OrderDetailView cancelAndRefundInternal(Order order, String reason, Long actorId) {
@@ -385,16 +459,7 @@ public class OrderManagementService {
                     "Cannot cancel order in status " + order.getStatus() + ".");
         }
 
-        // Return unremoved item stock using row locks
-        for (OrderItem item : orderItemRepository.findByOrderId(order.getId())) {
-            int qtyToRestore = item.getQty() - item.getRemovedQty();
-            if (qtyToRestore > 0) {
-                productRepository.findByIdForUpdate(item.getProductId()).ifPresent(p -> {
-                    p.setStockQty(p.getStockQty() + qtyToRestore);
-                    productRepository.save(p);
-                });
-            }
-        }
+        restoreOrderStockSorted(order);
 
         BigDecimal remainingRefund = order.getTotal().subtract(order.getRefundedAmount());
         if (remainingRefund.compareTo(BigDecimal.ZERO) > 0) {
@@ -413,6 +478,21 @@ public class OrderManagementService {
         return toDetail(order);
     }
 
+    private void restoreOrderStockSorted(Order order) {
+        List<OrderItem> items = orderItemRepository.findByOrderId(order.getId()).stream()
+                .sorted(Comparator.comparing(OrderItem::getProductId))
+                .toList();
+        for (OrderItem item : items) {
+            int qtyToRestore = item.getQty() - item.getRemovedQty();
+            if (qtyToRestore > 0) {
+                productRepository.findByIdForUpdate(item.getProductId()).ifPresent(p -> {
+                    p.setStockQty(p.getStockQty() + qtyToRestore);
+                    productRepository.save(p);
+                });
+            }
+        }
+    }
+
     private void transition(Order order, OrderStatus target, String note, Long actorId) {
         OrderStatus current = order.getStatus();
         Set<OrderStatus> allowed = ALLOWED_TRANSITIONS.getOrDefault(current, Set.of());
@@ -426,8 +506,12 @@ public class OrderManagementService {
             int pickupHours = Math.max(1, settingService.getInt("collection_expiry_hours", 2));
             order.setExpiresAt(canteenStatusService.calculateReadyDeadline(now, pickupHours));
         }
+        // Invalidate ALL pickup credentials on terminal states so old QRs/codes can never be reused
         if (target == OrderStatus.COLLECTED || target == OrderStatus.CANCELLED || target == OrderStatus.EXPIRED) {
             order.setPickupCodeDisplay(null);
+            order.setPickupCodeHash(null);
+            order.setPickupTokenDisplay(null);
+            order.setPickupTokenHash(null);
         }
         order.setUpdatedAt(now);
         orderRepository.save(order);
@@ -439,21 +523,15 @@ public class OrderManagementService {
     public void expireUncollectedReadyOrders() {
         List<Order> overdue = orderRepository.findByStatusAndExpiresAtBefore(OrderStatus.READY, Instant.now());
         for (Order order : overdue) {
-            // Restore unremoved item stock
-            for (OrderItem item : orderItemRepository.findByOrderId(order.getId())) {
-                int qtyToRestore = item.getQty() - item.getRemovedQty();
-                if (qtyToRestore > 0) {
-                    productRepository.findByIdForUpdate(item.getProductId()).ifPresent(p -> {
-                        p.setStockQty(p.getStockQty() + qtyToRestore);
-                        productRepository.save(p);
-                    });
-                }
+            Order lockedOrder = orderRepository.findByIdForUpdate(order.getId()).orElse(null);
+            if (lockedOrder == null || lockedOrder.getStatus() != OrderStatus.READY) {
+                continue;
             }
-            // Refund remaining amount
-            BigDecimal remainingRefund = order.getTotal().subtract(order.getRefundedAmount());
+            restoreOrderStockSorted(lockedOrder);
+            BigDecimal remainingRefund = lockedOrder.getTotal().subtract(lockedOrder.getRefundedAmount());
             if (remainingRefund.compareTo(BigDecimal.ZERO) > 0) {
-                order.setRefundedAmount(order.getTotal());
-                paymentRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId()).ifPresent(p -> {
+                lockedOrder.setRefundedAmount(lockedOrder.getTotal());
+                paymentRepository.findTopByOrderIdOrderByCreatedAtDesc(lockedOrder.getId()).ifPresent(p -> {
                     String refundId = gateway().refund(p.getGatewayPaymentId(), remainingRefund,
                             "Uncollected after 2-hour pickup window");
                     p.setRefundId(refundId);
@@ -463,8 +541,8 @@ public class OrderManagementService {
                 });
             }
             String reason = "Expired: not collected within 2 working hours after Ready. Stock restored & refund issued.";
-            order.setCancelReason(reason);
-            transition(order, OrderStatus.EXPIRED, reason, order.getUserId());
+            lockedOrder.setCancelReason(reason);
+            transition(lockedOrder, OrderStatus.EXPIRED, reason, lockedOrder.getUserId());
         }
     }
 
@@ -486,8 +564,10 @@ public class OrderManagementService {
         User u = userRepository.findById(order.getUserId()).orElse(null);
         Payment pay = paymentRepository.findTopByOrderIdOrderByCreatedAtDesc(order.getId()).orElse(null);
         List<OrderItemDetail> items = orderItemRepository.findByOrderId(order.getId()).stream()
-                .map(i -> new OrderItemDetail(i.getId(), i.getProductId(), i.getProductNameEn(), i.getProductNameTa(),
-                        i.getQty(), i.getRemovedQty(), i.getUnitPrice(), i.getRefundedAmount()))
+                .map(i -> new OrderItemDetail(
+                        i.getId(), i.getProductId(), i.getProductNameEn(), i.getProductNameTa(),
+                        i.getQty(), i.getRemovedQty(), i.getUnitType(), i.getBaseUnitQty(),
+                        i.getUnitPrice(), i.getRefundedAmount()))
                 .toList();
         List<OrderEventDetail> events = orderEventRepository.findByOrderIdOrderByChangedAtAsc(order.getId()).stream()
                 .map(e -> new OrderEventDetail(e.getOldStatus(), e.getNewStatus(), e.getNote(), e.getChangedAt()))

@@ -67,6 +67,7 @@ public class CatalogService {
         product.setNameTa(req.nameTa().trim());
         product.setPrice(req.price());
         product.setStockQty(req.stockQty());
+        applyUnitSettings(product, req);
         product.setAvailable(req.available());
         product.setUpdatedBy(actorUserId);
         product.setUpdatedAt(Instant.now());
@@ -74,7 +75,7 @@ public class CatalogService {
         Product saved = productRepository.save(product);
         auditService.record(actorUserId, "PRODUCT", String.valueOf(saved.getId()), "CREATE",
                 "{\"nameEn\":\"" + escapeJson(saved.getNameEn()) + "\",\"price\":" + saved.getPrice()
-                        + ",\"stockQty\":" + saved.getStockQty() + "}");
+                        + ",\"stockQty\":" + saved.getStockQty() + ",\"unitType\":\"" + saved.getUnitType() + "\"}");
         return CatalogDtos.ProductResponse.from(saved);
     }
 
@@ -93,6 +94,7 @@ public class CatalogService {
         product.setNameTa(req.nameTa().trim());
         product.setPrice(req.price());
         product.setStockQty(req.stockQty());
+        applyUnitSettings(product, req);
         product.setAvailable(req.available());
         product.setUpdatedBy(actorUserId);
         product.setUpdatedAt(Instant.now());
@@ -101,7 +103,8 @@ public class CatalogService {
         auditService.record(actorUserId, "PRODUCT", String.valueOf(saved.getId()), "UPDATE",
                 "{\"oldPrice\":" + oldPrice + ",\"newPrice\":" + saved.getPrice()
                         + ",\"oldStock\":" + oldStock + ",\"newStock\":" + saved.getStockQty()
-                        + ",\"available\":" + saved.isAvailable() + "}");
+                        + ",\"unitType\":\"" + saved.getUnitType()
+                        + "\",\"available\":" + saved.isAvailable() + "}");
         return CatalogDtos.ProductResponse.from(saved);
     }
 
@@ -130,6 +133,25 @@ public class CatalogService {
         auditService.record(actorUserId, "PRODUCT", String.valueOf(saved.getId()), "IMAGE_UPLOAD",
                 "{\"imageUrl\":\"" + escapeJson(imageUrl) + "\"}");
         return CatalogDtos.ProductResponse.from(saved);
+    }
+
+    private void applyUnitSettings(Product product, CatalogDtos.UpsertProductRequest req) {
+        ProductUnitType type = ProductUnitType.parseOrDefault(req.unitType());
+        int min = (req.minQty() != null && req.minQty() > 0) ? req.minQty() : ProductUnitType.defaultMin(type);
+        int step = (req.stepQty() != null && req.stepQty() > 0) ? req.stepQty() : ProductUnitType.defaultStep(type);
+        int max = (req.maxQty() != null && req.maxQty() >= min) ? req.maxQty() : ProductUnitType.defaultMax(type);
+        if (max < min) {
+            max = min;
+        }
+        int base = (req.baseUnitQty() != null && req.baseUnitQty() > 0)
+                ? req.baseUnitQty()
+                : ProductUnitType.defaultBaseUnitQty(type);
+
+        product.setUnitType(type.name());
+        product.setMinQty(min);
+        product.setStepQty(step);
+        product.setMaxQty(max);
+        product.setBaseUnitQty(base);
     }
 
     private Product getProductOrThrow(Long id) {

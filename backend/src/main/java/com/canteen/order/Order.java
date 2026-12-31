@@ -42,6 +42,12 @@ public class Order {
     @Column(name = "pickup_code_display", length = 12)
     private String pickupCodeDisplay;
 
+    @Column(name = "pickup_token_hash", length = 64)
+    private String pickupTokenHash;
+
+    @Column(name = "pickup_token_display", length = 64)
+    private String pickupTokenDisplay;
+
     @Column(name = "cancel_reason", length = 255)
     private String cancelReason;
 
@@ -72,6 +78,10 @@ public class Order {
     public void setPickupCodeHash(String pickupCodeHash) { this.pickupCodeHash = pickupCodeHash; }
     public String getPickupCodeDisplay() { return pickupCodeDisplay; }
     public void setPickupCodeDisplay(String pickupCodeDisplay) { this.pickupCodeDisplay = pickupCodeDisplay; }
+    public String getPickupTokenHash() { return pickupTokenHash; }
+    public void setPickupTokenHash(String pickupTokenHash) { this.pickupTokenHash = pickupTokenHash; }
+    public String getPickupTokenDisplay() { return pickupTokenDisplay; }
+    public void setPickupTokenDisplay(String pickupTokenDisplay) { this.pickupTokenDisplay = pickupTokenDisplay; }
     public String getCancelReason() { return cancelReason; }
     public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
     public String getIdempotencyKey() { return idempotencyKey; }

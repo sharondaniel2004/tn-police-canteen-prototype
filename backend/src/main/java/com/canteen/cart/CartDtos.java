@@ -26,8 +26,14 @@ public final class CartDtos {
             String imageUrl,
             BigDecimal unitPrice,
             int qty,
+            String unitType,
+            int minQty,
+            int stepQty,
+            int maxQty,
+            int baseUnitQty,
             BigDecimal lineTotal,
             int stockQty,
+            boolean lowStock,
             boolean available
     ) {}
 

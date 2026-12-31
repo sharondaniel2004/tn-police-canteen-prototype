@@ -63,7 +63,7 @@ class OrderManagementServiceTest {
         order.setUserId(1L);
         order.setTotal(new BigDecimal("100.00"));
 
-        when(orderRepository.findById(5L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(order));
 
         // Cannot jump straight from RECEIVED to COLLECTED
         ApiException ex = assertThrows(ApiException.class,

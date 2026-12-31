@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client.js';
 import { useI18n } from '../../i18n/I18nContext.jsx';
+import { formatQty, unitPriceSuffix } from '../../utils/units.js';
 
 export default function CartPage({ onCartUpdated }) {
   const { lang, t } = useI18n();
@@ -28,19 +29,10 @@ export default function CartPage({ onCartUpdated }) {
       .catch(() => {});
   }, []);
 
-  const updateQty = async (productId, qty) => {
+  const removeItem = async (productId) => {
     setError('');
     try {
-      if (qty <= 0) {
-        const data = await apiFetch(`/api/user/cart/items/${productId}`, { method: 'DELETE' });
-        setCart(data);
-        if (onCartUpdated) onCartUpdated(data.totalQty);
-        return;
-      }
-      const data = await apiFetch(`/api/user/cart/items/${productId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ productId, qty })
-      });
+      const data = await apiFetch(`/api/user/cart/items/${productId}`, { method: 'DELETE' });
       setCart(data);
       if (onCartUpdated) onCartUpdated(data.totalQty);
     } catch (err) {
@@ -78,11 +70,18 @@ export default function CartPage({ onCartUpdated }) {
 
   return (
     <main className="main-container">
-      <h1 className="form-title">{t('cartTitle')}</h1>
-      <p className="form-sub">{t('cartSub')}</p>
+      <div className="toolbar" style={{ justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div>
+          <h1 className="form-title" style={{ marginBottom: '0.2rem' }}>{t('cartTitle')}</h1>
+          <p className="form-sub" style={{ marginBottom: 0 }}>{t('cartSub')}</p>
+        </div>
+        <Link to="/user" className="btn btn-outline-dark">
+          {t('browseProducts')}
+        </Link>
+      </div>
 
       {isClosed ? (
-        <div className="alert alert-error" style={{ fontWeight: 600 }}>
+        <div className="alert alert-error" style={{ fontWeight: 600, marginTop: '0.9rem' }}>
           {canteenStatus.status === 'LUNCH_BREAK'
             ? t('canteenLunchBanner')
             : t('canteenHolidayBanner')}
@@ -90,7 +89,7 @@ export default function CartPage({ onCartUpdated }) {
         </div>
       ) : (
         canteenStatus.hours && (
-          <div className="preview-banner" style={{ fontWeight: 500 }}>
+          <div className="preview-banner" style={{ fontWeight: 500, marginTop: '0.9rem' }}>
             {t('canteenHoursLabel')}: {canteenStatus.hours}
           </div>
         )
@@ -122,37 +121,36 @@ export default function CartPage({ onCartUpdated }) {
           <div className="table-wrap">
             <table className="data-table">
               <tbody>
-                {cart.items.map((item) => (
-                  <tr key={item.productId}>
-                    <td style={{ width: 68 }}>
-                      {item.imageUrl && <img src={item.imageUrl} alt={item.nameEn} className="thumb" />}
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{lang === 'ta' ? item.nameTa : item.nameEn}</div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-                        ₹{Number(item.unitPrice).toFixed(2)} each
-                      </div>
-                    </td>
-                    <td>
-                      <div className="qty-control">
-                        <button type="button" className="qty-btn" onClick={() => updateQty(item.productId, item.qty - 1)}>−</button>
-                        <span className="qty-val">{item.qty}</span>
-                        <button type="button" className="qty-btn" onClick={() => updateQty(item.productId, item.qty + 1)}>+</button>
-                      </div>
-                    </td>
-                    <td style={{ fontWeight: 700 }}>₹{Number(item.lineTotal).toFixed(2)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-outline-dark"
-                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}
-                        onClick={() => updateQty(item.productId, 0)}
-                      >
-                        {t('remove')}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {cart.items.map((item) => {
+                  const unitType = item.unitType || 'UNIT';
+                  return (
+                    <tr key={item.productId}>
+                      <td style={{ width: 68 }}>
+                        {item.imageUrl && <img src={item.imageUrl} alt={item.nameEn} className="thumb" />}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{lang === 'ta' ? item.nameTa : item.nameEn}</div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                          ₹{Number(item.unitPrice).toFixed(2)}{unitPriceSuffix(unitType)}
+                        </div>
+                      </td>
+                      <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {formatQty(unitType, item.qty)}
+                      </td>
+                      <td style={{ fontWeight: 700 }}>₹{Number(item.lineTotal).toFixed(2)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-outline-dark"
+                          style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem' }}
+                          onClick={() => removeItem(item.productId)}
+                        >
+                          {t('remove')}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

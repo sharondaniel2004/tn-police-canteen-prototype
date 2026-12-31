@@ -14,6 +14,7 @@ import CartPage from './pages/user/CartPage.jsx';
 import CardScanPage from './pages/user/CardScanPage.jsx';
 import OrderStatusPage from './pages/user/OrderStatusPage.jsx';
 import OrderHistoryPage from './pages/user/OrderHistoryPage.jsx';
+import ProfilePage from './pages/user/ProfilePage.jsx';
 import StaffProductsPage from './pages/staff/StaffProductsPage.jsx';
 import ShopPreviewPage from './pages/staff/ShopPreviewPage.jsx';
 import StaffOrderBoardPage from './pages/staff/StaffOrderBoardPage.jsx';
@@ -48,6 +49,7 @@ export default function App() {
           <Route path="/user/checkout/:orderId/card" element={<ProtectedRoute role="USER"><CardScanPage onCartUpdated={setCartCount} /></ProtectedRoute>} />
           <Route path="/user/orders" element={<ProtectedRoute role="USER"><OrderHistoryPage /></ProtectedRoute>} />
           <Route path="/user/orders/:orderId" element={<ProtectedRoute role="USER"><OrderStatusPage /></ProtectedRoute>} />
+          <Route path="/user/profile" element={<ProtectedRoute role="USER"><ProfilePage /></ProtectedRoute>} />
           <Route path="/staff" element={<ProtectedRoute role="STAFF"><StaffProductsPage /></ProtectedRoute>} />
           <Route path="/staff/preview" element={<ProtectedRoute role="STAFF"><ShopPreviewPage /></ProtectedRoute>} />
           <Route path="/staff/orders" element={<ProtectedRoute role="STAFF"><StaffOrderBoardPage /></ProtectedRoute>} />

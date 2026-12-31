@@ -32,6 +32,12 @@ public class OrderItem {
     @Column(nullable = false)
     private int qty;
 
+    @Column(name = "unit_type", nullable = false, length = 10)
+    private String unitType = "UNIT";
+
+    @Column(name = "base_unit_qty", nullable = false)
+    private int baseUnitQty = 1;
+
     @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal unitPrice;
 
@@ -52,6 +58,10 @@ public class OrderItem {
     public void setProductNameTa(String productNameTa) { this.productNameTa = productNameTa; }
     public int getQty() { return qty; }
     public void setQty(int qty) { this.qty = qty; }
+    public String getUnitType() { return unitType; }
+    public void setUnitType(String unitType) { this.unitType = unitType; }
+    public int getBaseUnitQty() { return baseUnitQty; }
+    public void setBaseUnitQty(int baseUnitQty) { this.baseUnitQty = baseUnitQty; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public int getRemovedQty() { return removedQty; }

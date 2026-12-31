@@ -8,6 +8,7 @@ import com.canteen.cart.CartItemRepository;
 import com.canteen.cart.CartRepository;
 import com.canteen.catalog.Product;
 import com.canteen.catalog.ProductRepository;
+import com.canteen.catalog.ProductUnitType;
 import com.canteen.common.ApiException;
 import com.canteen.common.AppSettingService;
 import org.slf4j.Logger;
@@ -71,7 +72,11 @@ public class StockHoldService {
         this.settingService = settingService;
     }
 
-    public record HoldItemView(Long productId, String nameEn, String nameTa, int qty, BigDecimal unitPrice) {}
+    public record HoldItemView(
+            Long productId, String nameEn, String nameTa,
+            int qty, String unitType, int baseUnitQty, BigDecimal unitPrice
+    ) {}
+
     public record HoldOrderView(
             Long id,
             String orderNumber,
@@ -129,15 +134,19 @@ public class StockHoldService {
             Product locked = productRepository.findByIdForUpdate(ci.getProductId())
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND",
                             "One of the items in your cart no longer exists."));
+            ProductUnitType unit = locked.getUnitTypeEnum();
             if (!locked.isAvailable()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "PRODUCT_UNAVAILABLE",
                         locked.getNameEn() + " is currently unavailable.");
             }
+            ProductUnitType.validateOrderQty(unit, ci.getQty(), locked.getMinQty(), locked.getStepQty(), locked.getMaxQty());
             if (locked.getStockQty() < ci.getQty()) {
                 throw new ApiException(HttpStatus.CONFLICT, "OUT_OF_STOCK",
-                        locked.getNameEn() + " has only " + locked.getStockQty() + " left in stock.");
+                        locked.getNameEn() + " has only "
+                                + ProductUnitType.formatQty(unit, locked.getStockQty()) + " left in stock.");
             }
-            BigDecimal lineTotal = locked.getPrice().multiply(BigDecimal.valueOf(ci.getQty()));
+            BigDecimal lineTotal = ProductUnitType.calculateLineTotal(
+                    locked.getPrice(), ci.getQty(), locked.getBaseUnitQty());
             total = total.add(lineTotal);
             lockedLines.add(new LockedLine(locked, ci.getQty()));
         }
@@ -153,7 +162,7 @@ public class StockHoldService {
                             + remaining.max(BigDecimal.ZERO) + ".");
         }
 
-        int holdMinutes = settingService.getInt("stock_hold_minutes", 10);
+        int holdMinutes = settingService.getInt("stock_hold_minutes", 5);
         Instant now = Instant.now();
         Instant expiresAt = now.plus(Duration.ofMinutes(holdMinutes));
 
@@ -178,6 +187,8 @@ public class StockHoldService {
             oi.setProductNameEn(p.getNameEn());
             oi.setProductNameTa(p.getNameTa());
             oi.setQty(line.qty());
+            oi.setUnitType(p.getUnitType());
+            oi.setBaseUnitQty(p.getBaseUnitQty());
             oi.setUnitPrice(p.getPrice());
             orderItemRepository.save(oi);
 
@@ -262,7 +273,9 @@ public class StockHoldService {
 
     private HoldOrderView toView(Order order) {
         List<HoldItemView> items = orderItemRepository.findByOrderId(order.getId()).stream()
-                .map(i -> new HoldItemView(i.getProductId(), i.getProductNameEn(), i.getProductNameTa(), i.getQty(), i.getUnitPrice()))
+                .map(i -> new HoldItemView(
+                        i.getProductId(), i.getProductNameEn(), i.getProductNameTa(),
+                        i.getQty(), i.getUnitType(), i.getBaseUnitQty(), i.getUnitPrice()))
                 .toList();
         return new HoldOrderView(
                 order.getId(),

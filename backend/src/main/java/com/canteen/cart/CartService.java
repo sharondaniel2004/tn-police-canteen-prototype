@@ -4,6 +4,7 @@ import com.canteen.auth.User;
 import com.canteen.auth.UserRepository;
 import com.canteen.catalog.Product;
 import com.canteen.catalog.ProductRepository;
+import com.canteen.catalog.ProductUnitType;
 import com.canteen.common.ApiException;
 import com.canteen.common.AppSettingService;
 import com.canteen.order.OrderRepository;
@@ -69,15 +70,19 @@ public class CartService {
         for (CartItem ci : rawItems) {
             Product p = productRepository.findById(ci.getProductId()).orElse(null);
             if (p == null) continue;
-            BigDecimal lineTotal = p.getPrice().multiply(BigDecimal.valueOf(ci.getQty()));
+            ProductUnitType unit = p.getUnitTypeEnum();
+            BigDecimal lineTotal = ProductUnitType.calculateLineTotal(p.getPrice(), ci.getQty(), p.getBaseUnitQty());
             subtotal = subtotal.add(lineTotal);
-            totalQty += ci.getQty();
+            totalQty += (unit == ProductUnitType.UNIT ? ci.getQty() : 1);
             if (!p.isAvailable() || p.getStockQty() < ci.getQty()) {
                 stockOk = false;
             }
+            boolean lowStock = p.getStockQty() > 0 && p.getStockQty() <= ProductUnitType.lowStockThreshold(unit);
             views.add(new CartDtos.CartItemView(
                     p.getId(), p.getNameEn(), p.getNameTa(), p.getImageUrl(),
-                    p.getPrice(), ci.getQty(), lineTotal, p.getStockQty(), p.isAvailable()
+                    p.getPrice(), ci.getQty(), unit.name(),
+                    p.getMinQty(), p.getStepQty(), p.getMaxQty(), p.getBaseUnitQty(),
+                    lineTotal, p.getStockQty(), lowStock, p.isAvailable()
             ));
         }
 
@@ -97,6 +102,7 @@ public class CartService {
     public CartDtos.CartView addItem(Long userId, Long productId, int qtyToAdd) {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "Product not found."));
+        ProductUnitType unit = product.getUnitTypeEnum();
         if (!product.isAvailable() || product.getStockQty() <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "OUT_OF_STOCK", "This product is currently out of stock.");
         }
@@ -104,9 +110,13 @@ public class CartService {
         Cart cart = getOrCreateCart(userId);
         CartItem item = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId).orElse(null);
         int newQty = (item == null ? 0 : item.getQty()) + qtyToAdd;
+
+        ProductUnitType.validateOrderQty(unit, qtyToAdd, product.getMinQty(), product.getStepQty(), product.getMaxQty());
+        ProductUnitType.validateOrderQty(unit, newQty, product.getMinQty(), product.getStepQty(), product.getMaxQty());
+
         if (newQty > product.getStockQty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INSUFFICIENT_STOCK",
-                    "Only " + product.getStockQty() + " available in stock.");
+                    "Only " + ProductUnitType.formatQty(unit, product.getStockQty()) + " available in stock.");
         }
 
         if (item == null) {
@@ -126,9 +136,12 @@ public class CartService {
     public CartDtos.CartView updateItem(Long userId, Long productId, int qty) {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "Product not found."));
+        ProductUnitType unit = product.getUnitTypeEnum();
+        ProductUnitType.validateOrderQty(unit, qty, product.getMinQty(), product.getStepQty(), product.getMaxQty());
+
         if (qty > product.getStockQty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INSUFFICIENT_STOCK",
-                    "Only " + product.getStockQty() + " available in stock.");
+                    "Only " + ProductUnitType.formatQty(unit, product.getStockQty()) + " available in stock.");
         }
 
         Cart cart = getOrCreateCart(userId);

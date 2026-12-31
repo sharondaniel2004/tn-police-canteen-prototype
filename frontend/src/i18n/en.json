@@ -144,5 +144,20 @@
   "orderSearchPlaceholder": "Search by Order #, User ID (POL1001), name, or product...",
   "searchAllStatuses": "Search all statuses",
   "collectBefore": "Collect before",
-  "lunchSkipNote": "2 working canteen hours (Lunch 1-3 PM excluded)"
+  "lunchSkipNote": "2 working canteen hours (Lunch 1-3 PM excluded)",
+  "navProfile": "Profile",
+  "profileTitle": "My Profile",
+  "profileSub": "Your registered beneficiary details and monthly purchase summary.",
+  "profileName": "Full Name",
+  "profileRank": "Rank Category",
+  "profileMemberSince": "Account Created",
+  "profileOrderSummary": "Orders Summary",
+  "profileActive": "Active",
+  "profileInactive": "Inactive",
+  "profileActiveOrders": "active",
+  "profileCollectedOrders": "collected",
+  "lowStock": "Low stock ({qty})",
+  "availableLabel": "Available",
+  "showManualFallback": "Manual Fallback (Order # & 6-digit Code)",
+  "hideManualFallback": "Hide Manual Fallback"
 }

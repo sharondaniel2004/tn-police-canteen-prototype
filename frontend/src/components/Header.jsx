@@ -35,6 +35,9 @@ export default function Header({ cartCount = 0 }) {
             <NavLink to="/user/orders" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               {t('navOrders')}
             </NavLink>
+            <NavLink to="/user/profile" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              {t('navProfile')}
+            </NavLink>
           </>
         )}
         {user && user.role === 'STAFF' && (

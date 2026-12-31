@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { useI18n } from '../../i18n/I18nContext.jsx';
+import { formatQty, unitPriceSuffix } from '../../utils/units.js';
 
 const EMPTY_FORM = {
   id: null,
@@ -9,6 +10,7 @@ const EMPTY_FORM = {
   nameTa: '',
   price: '',
   stockQty: '0',
+  unitType: 'UNIT',
   available: true
 };
 
@@ -68,6 +70,7 @@ export default function StaffProductsPage() {
       nameTa: p.nameTa,
       price: String(p.price),
       stockQty: String(p.stockQty),
+      unitType: p.unitType || 'UNIT',
       available: p.available
     });
     setModalOpen(true);
@@ -79,12 +82,18 @@ export default function StaffProductsPage() {
     setError('');
     setNotice('');
     try {
+      const unitType = form.unitType || 'UNIT';
       const payload = {
         categoryId: Number(form.categoryId),
         nameEn: form.nameEn,
         nameTa: form.nameTa,
         price: Number(form.price),
         stockQty: Number(form.stockQty),
+        unitType,
+        minQty: unitType === 'WEIGHT' ? 500 : unitType === 'VOLUME' ? 250 : 1,
+        stepQty: unitType === 'WEIGHT' ? 500 : unitType === 'VOLUME' ? 250 : 1,
+        maxQty: unitType === 'UNIT' ? 100 : 1000,
+        baseUnitQty: unitType === 'UNIT' ? 1 : 1000,
         available: Boolean(form.available)
       };
       if (form.id) {
@@ -211,8 +220,10 @@ export default function StaffProductsPage() {
                     <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>{p.nameTa}</div>
                   </td>
                   <td>{lang === 'ta' ? p.categoryNameTa : p.categoryNameEn}</td>
-                  <td style={{ fontWeight: 700 }}>₹{Number(p.price).toFixed(2)}</td>
-                  <td>{p.stockQty}</td>
+                  <td style={{ fontWeight: 700 }}>
+                    ₹{Number(p.price).toFixed(2)}{unitPriceSuffix(p.unitType)}
+                  </td>
+                  <td>{formatQty(p.unitType || 'UNIT', p.stockQty)}</td>
                   <td>
                     <button
                       type="button"
@@ -289,9 +300,24 @@ export default function StaffProductsPage() {
                 />
               </div>
 
+              <div className="field">
+                <label>Unit Type</label>
+                <select
+                  value={form.unitType}
+                  onChange={(e) => setForm({ ...form, unitType: e.target.value })}
+                >
+                  <option value="UNIT">Packaged / Pieces (1, 2, 3...)</option>
+                  <option value="WEIGHT">Weight — 500 g / 1 kg (price per 1 kg, stock in grams)</option>
+                  <option value="VOLUME">Liquid — 250 ml to 1 L (price per 1 L, stock in ml)</option>
+                </select>
+              </div>
+
               <div className="row-2">
                 <div className="field">
-                  <label>{t('fieldPrice')}</label>
+                  <label>
+                    {t('fieldPrice')}
+                    {form.unitType === 'WEIGHT' ? ' (per 1 kg)' : form.unitType === 'VOLUME' ? ' (per 1 L)' : ''}
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -302,7 +328,10 @@ export default function StaffProductsPage() {
                   />
                 </div>
                 <div className="field">
-                  <label>{t('fieldStock')}</label>
+                  <label>
+                    {t('fieldStock')}
+                    {form.unitType === 'WEIGHT' ? ' (grams)' : form.unitType === 'VOLUME' ? ' (ml)' : ''}
+                  </label>
                   <input
                     type="number"
                     min="0"

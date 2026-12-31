@@ -13,7 +13,7 @@
 
     <groupId>com.canteen</groupId>
     <artifactId>tn-police-canteen</artifactId>
-    <version>1.0.1</version>
+    <version>1.1.1</version>
     <name>TN Police Canteen Online Ordering</name>
     <description>Online ordering prototype for TN Police Welfare Canteen</description>
 

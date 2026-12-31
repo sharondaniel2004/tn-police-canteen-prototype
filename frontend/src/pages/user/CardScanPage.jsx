@@ -168,7 +168,7 @@ export default function CardScanPage({ onCartUpdated }) {
   const handleRelease = async () => {
     await stopCamera();
     try {
-      await apiFetch(`/api/user/checkout/${orderId}`, { method: 'DELETE' });
+      await apiFetch(`/api/user/checkout/${orderId}/release`, { method: 'POST' });
       navigate('/user/cart', { replace: true });
     } catch (err) {
       setError(err.message);
@@ -183,7 +183,7 @@ export default function CardScanPage({ onCartUpdated }) {
       <div className="card">
         <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: '0.35rem' }}>
           <h1 className="form-title" style={{ margin: 0 }}>{t('cardScanTitle')}</h1>
-          {hold && <span className="hold-timer">{t('holdTimeLeft')} {mm}:{ss}</span>}
+          {hold && <span className="hold-timer" style={secondsLeft <= 60 ? { background: "#B45309", color: "#FFFFFF" } : undefined}>{t('holdTimeLeft')} {mm}:{ss}</span>}
         </div>
         <p className="form-sub">{t('cardScanSub')}</p>
 
@@ -275,7 +275,7 @@ export default function CardScanPage({ onCartUpdated }) {
 
         <div className="btn-row" style={{ justifyContent: 'space-between', marginTop: '1.25rem' }}>
           <Link to="/demo-cards" className="btn btn-outline-dark">{t('navDemoCards')}</Link>
-          <button type="button" className="btn btn-outline-dark" onClick={handleRelease}>
+          <button type="button" className="btn" style={{ background: "#DC2626", color: "#FFFFFF", border: "1px solid #B91C1C" }} onClick={handleRelease}>
             {t('releaseHold')}
           </button>
         </div>
